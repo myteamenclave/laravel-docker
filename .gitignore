@@ -1,0 +1,34 @@
+# Environment configuration (contains secrets — never commit)
+.env
+
+# PHP dependencies
+/vendor/
+/laravel/vendor/
+
+# Node.js dependencies
+/node_modules/
+/laravel/node_modules/
+
+# Laravel runtime files
+/storage/logs/*.log
+/storage/framework/cache/data/*
+/storage/framework/sessions/*
+/storage/framework/testing/*
+/storage/framework/views/*
+/bootstrap/cache/*.php
+
+# Laravel build artifacts
+/public/hot
+/public/build
+/public/storage
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Editor swap files
+*.swp
+*.swo
+
+# Docker build cache (not needed in VCS)
+.dockerignore

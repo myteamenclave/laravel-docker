@@ -1,0 +1,158 @@
+# ============================================================
+# CORE SERVICES (always start with: docker compose up -d)
+# ============================================================
+
+services:
+
+  # ----- Web server -----
+  web:
+    image: nginx:alpine
+    ports:
+      - "${APP_PORT:-80}:80"
+    volumes:
+      - ./:/var/www/html:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - laravel
+
+  # ----- PHP-FPM application runtime -----
+  app:
+    build:
+      context: ./docker/php
+      dockerfile: Dockerfile
+    volumes:
+      # Bind mount: host code is immediately visible inside container (PHP hot-reload)
+      - ./:/var/www/html
+      # Dev PHP overrides (opcache disabled, display_errors on)
+      - ./docker/php/local.ini:/usr/local/etc/php/conf.d/local.ini:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      # Laravel application
+      APP_NAME: ${APP_NAME:-Laravel}
+      APP_ENV: ${APP_ENV:-local}
+      APP_KEY: ${APP_KEY:-}
+      APP_DEBUG: ${APP_DEBUG:-true}
+      APP_URL: ${APP_URL:-http://localhost}
+      # Database connection (DB_HOST must match the service name below)
+      DB_CONNECTION: ${DB_CONNECTION:-mysql}
+      DB_HOST: ${DB_HOST:-db}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_DATABASE: ${DB_DATABASE:-laravel}
+      DB_USERNAME: ${DB_USERNAME:-laravel}
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+      # Cache / session / queue (REDIS_HOST must match the service name below)
+      CACHE_DRIVER: ${CACHE_DRIVER:-redis}
+      SESSION_DRIVER: ${SESSION_DRIVER:-redis}
+      QUEUE_CONNECTION: ${QUEUE_CONNECTION:-redis}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      # Mail
+      MAIL_MAILER: ${MAIL_MAILER:-smtp}
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-hello@example.com}
+    networks:
+      - laravel
+
+  # ----- MySQL 8 database -----
+  db:
+    image: mysql:8.0
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-laravel}
+      MYSQL_USER: ${MYSQL_USER:-laravel}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-secret}
+    volumes:
+      # Named volume ensures data survives container stop/start (docker compose down preserves it)
+      # To wipe: docker compose down -v
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-secret}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - laravel
+
+  # ----- Redis cache / queue backend -----
+  redis:
+    image: redis:alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    networks:
+      - laravel
+
+# ============================================================
+# OPTIONAL SERVICES (profile-gated — not started by default)
+#
+# Enable a profile:  docker compose --profile <name> up -d
+# Disable again:     docker compose --profile <name> stop
+#
+# To add a new optional service, copy the pattern below and
+# assign it a new profile name. Existing project copies that
+# don't use the profile are completely unaffected.
+# ============================================================
+
+  # ----- Vite dev server / frontend HMR (profile: frontend) -----
+  # Usage: docker compose --profile frontend up -d
+  # Then:  docker compose exec node npm install
+  #        docker compose exec node npm run dev
+  # Merge docker/node/vite.config.stub.js into your vite.config.js for HMR to work.
+  node:
+    image: node:20-alpine
+    profiles:
+      - frontend
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+    command: npm run dev
+    ports:
+      - "${VITE_PORT:-5173}:5173"
+    environment:
+      VITE_APP_URL: ${APP_URL:-http://localhost}
+    depends_on:
+      - app
+    networks:
+      - laravel
+
+  # ----- Mailpit local mail testing (profile: mail) -----
+  # Usage: docker compose --profile mail up -d
+  # View captured emails at: http://localhost:${MAIL_UI_PORT:-8025}
+  # Configure Laravel to use: MAIL_HOST=mailpit, MAIL_PORT=1025
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles:
+      - mail
+    ports:
+      - "1025:1025"
+      - "${MAIL_UI_PORT:-8025}:8025"
+    restart: unless-stopped
+    networks:
+      - laravel
+
+# ============================================================
+# VOLUMES
+# ============================================================
+
+volumes:
+  # Persistent MySQL data. Survives: docker compose down
+  # Wiped by:           docker compose down -v
+  db_data:
+    driver: local
+
+# ============================================================
+# NETWORKS
+# ============================================================
+
+networks:
+  laravel:
+    driver: bridge
